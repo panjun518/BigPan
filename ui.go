@@ -2329,7 +2329,7 @@ var PV_CONN={
   tianyi:{name:'天翼云盘',methods:['scan'],
     scanStart:'/api/login/tianyi/start',scanPoll:'/api/login/tianyi/poll',
     scanSteps:['打开手机上的<b>天翼云盘 App</b> → 右上角「+」→「扫一扫」','扫下面的码 → 手机上点<b>「确认登录」</b>','本页面自动变成「登录成功」'],
-    scanNote:'天翼是 accessToken 登录，<b>没有 Cookie 可粘，只能扫码</b>。token 有效期约 7 天，过期了再来扫一次就行。<b>解析分享不需要登录</b>，只有播放取流才要凭证。想订阅资源号自动收新片，去左边「<b>天翼订阅</b>」页。'},
+    scanNote:'天翼是 accessToken 登录，<b>没有 Cookie 可粘，只能扫码</b>。扫一次后令牌会<b>自动续期</b>，一般不用再扫；只有改密码等被天翼作废时才需重扫。<b>解析分享不需要登录</b>，只有播放取流才要凭证。想订阅资源号自动收新片，去左边「<b>天翼订阅</b>」页。'},
   mobile139:{name:'移动云盘',methods:['cookie'],importApi:'/api/accounts/import',
     cookiePh:'Authorization 里 Basic 后面那串',
     steps:['电脑浏览器打开 <code>yun.139.com</code>，登录移动云盘','按 <b>F12</b> → 「网络 / Network」','随便点一个请求 → 请求头里找 <b>Authorization</b>','复制 <code>Basic</code> 后面那一长串（整串粘也行）→ 点「导入连接」']}
@@ -2379,8 +2379,19 @@ function loadAccts(){
             '<td style="text-align:right"><button class="mini" onclick="openConn(\''+p.pv+'\')">连接</button></td></tr>';
         }
       }else if(a){
+        var extra='';
+        if(p.pv==='tianyi'&&a.token_expires){
+          var exp=new Date(a.token_expires),expStr=exp.getFullYear()+'-'+('0'+(exp.getMonth()+1)).slice(-2)+'-'+('0'+exp.getDate()).slice(-2)+' '+('0'+exp.getHours()).slice(-2)+':'+('0'+exp.getMinutes()).slice(-2);
+          if(Date.now()>a.token_expires){
+            extra='<br><span class="cd" style="color:var(--warn)">令牌已过期'+(a.auto_refresh?'，自动续期未成功':'')+'，请重新扫码一次</span>';
+          }else if(a.auto_refresh){
+            extra='<br><span class="cd">令牌 '+expStr+' 到期，已开启自动续期</span>';
+          }else{
+            extra='<br><span class="cd" style="color:var(--warn)">令牌 '+expStr+' 到期，过期后重扫一次即可开启自动续期</span>';
+          }
+        }
         t+='<tr><td><span class="tag '+(PVCLS[p.pv]||'')+'">'+esc(p.name)+'</span></td>'+
-          '<td><span class="tag ok">✓ 已连接</span> <span class="cd">'+esc(a.label||'')+' · '+fmtTime(a.login_at)+'</span></td>'+
+          '<td><span class="tag ok">✓ 已连接</span> <span class="cd">'+esc(a.label||'')+' · '+fmtTime(a.login_at)+'</span>'+extra+'</td>'+
           '<td style="text-align:right"><button class="mini danger" onclick="delAcc(\''+p.pv+'\')">退出/换号</button></td></tr>';
       }else{
         t+='<tr><td><span class="tag '+(PVCLS[p.pv]||'')+'">'+esc(p.name)+'</span></td>'+

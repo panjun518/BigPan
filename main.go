@@ -1655,6 +1655,7 @@ func main() {
 	}
 	globalAccounts = as // 供各网盘 provider 取凭证
 	globalStore = store // 供播放链路回写条目字段（如夸克转存后的 TVFID）
+	startTianyiTokenRefresher(as) // 天翼令牌自动续期巡检（每 6 小时）
 
 	// 全局播放设置（settings.json，与条目库同目录）
 	loadAppSettings(settingsPath(*flagData))

@@ -45,8 +45,13 @@ type Account struct {
 
 	// —— 天翼云盘（provider="tianyi"）专用字段 ——
 	// 单账号模型下 Cookie 字段复用：存扫码拿到的 accessToken。
-	// 天翼 token 无刷新机制，过期只能重扫码，所以要把过期时间一并存下。
-	TokenExpires int64 `json:"token_expires,omitempty"` // 绝对过期时间（毫秒时间戳）
+	// 扫码时天翼还下发 refreshToken/sessionKey 两把「续期钥匙」，一并存下后
+	// accessToken 快过期可自动换新、免重扫（见 tianyi_refresh.go）。
+	// 老版本存的账号没有这两字段（omitempty 兼容旧配置），行为与以前一致：
+	// 过期重扫一次，之后就自动续了。
+	TokenExpires       int64  `json:"token_expires,omitempty"`        // 绝对过期时间（毫秒时间戳）
+	TianyiRefreshToken string `json:"tianyi_refresh_token,omitempty"` // 续期钥匙（等同登录凭证，勿外发）
+	TianyiSessionKey   string `json:"tianyi_session_key,omitempty"`   // 续期钥匙（同上）
 }
 
 // AccountStore 账号持久化（JSON 文件）。
@@ -609,6 +614,10 @@ func apiAccounts(as *AccountStore) http.HandlerFunc {
 				Alias    string    `json:"alias,omitempty"`
 				Tag      string    `json:"tag,omitempty"` // 豆包：uid 短码，用来区分多个账号
 				LoginAt  time.Time `json:"login_at"`
+				// 天翼：令牌到期时间 + 是否已存续期钥匙（可自动续期）。
+				// 只回概要，不回钥匙明文。
+				TokenExpires int64 `json:"token_expires,omitempty"`
+				AutoRefresh  bool  `json:"auto_refresh,omitempty"`
 			}
 			list := as.List()
 			out := make([]view, 0, len(list))
@@ -616,6 +625,10 @@ func apiAccounts(as *AccountStore) http.HandlerFunc {
 				v := view{Provider: a.Provider, Label: a.Label, Alias: a.Alias, LoginAt: a.LoginAt}
 				if strings.HasPrefix(a.Provider, "doubao") {
 					v.Tag = doubaoTag(a.Cookie)
+				}
+				if a.Provider == "tianyi" {
+					v.TokenExpires = a.TokenExpires
+					v.AutoRefresh = a.TianyiRefreshToken != "" || a.TianyiSessionKey != ""
 				}
 				out = append(out, v)
 			}

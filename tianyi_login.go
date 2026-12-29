@@ -23,10 +23,12 @@ import (
 //   生成二维码 → 天翼 App「扫一扫」→ 手机上确认
 //   LoginQuery → 轮询，确认后拿 accessToken + expiresIn
 //
-// 两个已知局限（底层库限制，认了）：
-//   ① 轮询在「已扫码未确认」阶段与「未扫码」返回同一个错误
-//      （QrCodeRollLoginFail），UI 只能显示「等待扫码」；
-//   ② token 无刷新，过期只能重扫 —— 所以过期时间必须随凭证存下来。
+// 已知局限（底层库限制，认了）：
+//   轮询在「已扫码未确认」阶段与「未扫码」返回同一个错误
+//   （QrCodeRollLoginFail），UI 只能显示「等待扫码」。
+//
+// 令牌续期：扫码下发的 refreshToken/sessionKey 随凭证一并存下，
+// accessToken 快过期时自动换新、免重扫（见 tianyi_refresh.go）。
 // ---------------------------------------------------------------------------
 
 type tianyiQRSession struct {
@@ -37,10 +39,12 @@ type tianyiQRSession struct {
 	done    bool
 	err     string
 
-	accessToken string
-	expiresAt   int64 // 绝对过期时间（毫秒时间戳）
-	label       string
-	created     time.Time
+	accessToken  string
+	refreshToken string // 续期钥匙，落账时随凭证存下
+	sessionKey   string // 续期钥匙（同上）
+	expiresAt    int64  // 绝对过期时间（毫秒时间戳）
+	label        string
+	created      time.Time
 }
 
 var tianyiQRMu sync.Mutex
@@ -152,6 +156,7 @@ func (s *tianyiQRSession) watch() {
 		}
 		tianyiQRMu.Lock()
 		s.accessToken, s.expiresAt, s.label = resp.AccessToken, expiresAt, label
+		s.refreshToken, s.sessionKey = resp.RefreshToken, resp.SessionKey
 		s.status, s.message, s.done = 2, "登录成功", true
 		tianyiQRMu.Unlock()
 		return
@@ -196,13 +201,15 @@ func tianyiFetchLoginName(accessToken string, expiresAt int64) (string, error) {
 
 // tianyiQRSnapshot 扫码会话状态快照（避免数据竞争）。
 type tianyiQRSnapshot struct {
-	Status      int
-	Message     string
-	Done        bool
-	AccessToken string
-	ExpiresAt   int64
-	Label       string
-	Err         string
+	Status       int
+	Message      string
+	Done         bool
+	AccessToken  string
+	RefreshToken string
+	SessionKey   string
+	ExpiresAt    int64
+	Label        string
+	Err          string
 }
 
 func pollTianyiQR(id string) (*tianyiQRSnapshot, error) {
@@ -213,13 +220,15 @@ func pollTianyiQR(id string) (*tianyiQRSnapshot, error) {
 		return nil, fmt.Errorf("会话不存在或已过期")
 	}
 	return &tianyiQRSnapshot{
-		Status:      s.status,
-		Message:     s.message,
-		Done:        s.done,
-		AccessToken: s.accessToken,
-		ExpiresAt:   s.expiresAt,
-		Label:       s.label,
-		Err:         s.err,
+		Status:       s.status,
+		Message:      s.message,
+		Done:         s.done,
+		AccessToken:  s.accessToken,
+		RefreshToken: s.refreshToken,
+		SessionKey:   s.sessionKey,
+		ExpiresAt:    s.expiresAt,
+		Label:        s.label,
+		Err:          s.err,
 	}, nil
 }
 
@@ -274,11 +283,13 @@ func apiLoginPollTianyi(as *AccountStore) http.HandlerFunc {
 		}
 		if snap.Done && snap.Status == 2 && snap.AccessToken != "" {
 			installAccount(as, Account{
-				Provider:     "tianyi",
-				Label:        snap.Label,
-				Cookie:       snap.AccessToken, // 单账号模型：Cookie 字段复用存 accessToken
-				TokenExpires: snap.ExpiresAt,
-				LoginAt:      time.Now(),
+				Provider:           "tianyi",
+				Label:              snap.Label,
+				Cookie:             snap.AccessToken, // 单账号模型：Cookie 字段复用存 accessToken
+				TokenExpires:       snap.ExpiresAt,
+				TianyiRefreshToken: snap.RefreshToken, // 续期钥匙：过期前自动换新，免重扫
+				TianyiSessionKey:   snap.SessionKey,
+				LoginAt:            time.Now(),
 			})
 			resp["label"] = snap.Label
 			log.Printf("[天翼] 扫码登录成功（%s），token 过期时间 %s",

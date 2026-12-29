@@ -13,6 +13,13 @@ type E189AccessTokenResp struct {
 type AccessTokenResponse struct {
 	ExpiresIn   int64  `json:"expiresIn"`
 	AccessToken string `json:"accessToken"`
+
+	// 以下两个是「续期钥匙」：扫码登录时天翼一并下发，拿着它们能在
+	// accessToken 过期前换新令牌、免重扫。它们不来自本结构体的 JSON
+	// 响应，而是 LoginQuery 从 AppSessionResp 里带出来（见 login.go），
+	// 所以标 json:"-" 避免和响应字段混淆。
+	RefreshToken string `json:"-"`
+	SessionKey   string `json:"-"`
 }
 
 type UserSessionResp struct {

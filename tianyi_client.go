@@ -23,7 +23,7 @@ import (
 //
 // 三个必须记住的坑（详见 internal/tianyi/doc.go 与备忘录）：
 //   ① 业务错误是 HTTP 200 + res_code != 0 —— 每个响应都要手检 ResCode；
-//   ② token 无刷新，过期只能重扫码；
+//   ② token 靠扫码时存下的续期钥匙自动换新（tianyi_refresh.go），钥匙失效才重扫；
 //   ③ 下载直链会 302 到带 token 的地址，必须不跟随重定向取 Location。
 // ---------------------------------------------------------------------------
 
@@ -66,7 +66,8 @@ func parseTianyiLink(raw string) (code, pwd string, err error) {
 // ---------------------------------------------------------------------------
 
 // tianyiCred 天翼登录凭证：扫码拿到的 accessToken + 绝对过期时间（毫秒时间戳）。
-// 天翼 token 没有刷新机制，过期只能重扫码。
+// 续期钥匙（refreshToken/sessionKey）存在账号库里，快过期时自动换新
+// （见 tianyi_refresh.go），这里只带当前可用的 accessToken。
 type tianyiCred struct {
 	AccessToken string
 	ExpiresMs   int64
@@ -77,11 +78,13 @@ func (c *tianyiCred) Expired() bool {
 }
 
 // tianyiCredOf 从账号库取当前天翼凭证；未登录 / 已过期都返回 nil。
+// 取凭证前顺带检查续期：令牌过期或剩余不足 24 小时且存有续期钥匙时，
+// 先自动换新再返回（播放取流无感）；续期失败才按过期处理、提示重扫。
 func tianyiCredOf(as *AccountStore) *tianyiCred {
 	if as == nil {
 		return nil
 	}
-	acc := as.Get("tianyi")
+	acc := ensureTianyiFresh(as)
 	if acc == nil || acc.Cookie == "" {
 		return nil
 	}
