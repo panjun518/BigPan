@@ -80,5 +80,10 @@ func LoginQuery(uuid string) (*AccessTokenResponse, error) {
 		return nil, err
 	}
 
+	// 把续期钥匙一并带出：以前这里直接丢弃 refreshToken/sessionKey，
+	// 导致 accessToken 一过期只能重扫码。存下来后可自动续期（refresh.go）。
+	accessTokenResp.RefreshToken = tokenInfo.RefreshToken
+	accessTokenResp.SessionKey = tokenInfo.SessionKey
+
 	return accessTokenResp, nil
 }
