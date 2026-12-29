@@ -108,7 +108,7 @@ func tianyiExpiryNote(acc *Account, now time.Time) string {
 	hasKey := acc.TianyiRefreshToken != "" || acc.TianyiSessionKey != ""
 	switch {
 	case now.After(exp) && hasKey:
-		return fmt.Sprintf("令牌已过期，自动续期未成功，请重新扫码一次")
+		return "令牌已过期，自动续期未成功，请重新扫码一次"
 	case now.After(exp):
 		return fmt.Sprintf("令牌已于 %s 过期，请重新扫码", exp.Format("2006-01-02 15:04"))
 	case hasKey:
